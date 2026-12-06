@@ -1331,6 +1331,8 @@ impl MenuView {
             Item::Pair { left, right } => {
                 let half = |k: usize, h: &Half, cx: &mut Context<Self>| {
                     let run = h.run.clone();
+                    let label_rtl = crate::rtl::has_rtl(&h.label);
+                    let label = crate::rtl::display_text(&h.label);
                     h_flex()
                         .id(("mr-half", (level * 1000 + ix) * 2 + k))
                         .flex_1()
@@ -1345,7 +1347,7 @@ impl MenuView {
                         .map(|d| if crate::settings::compact_menus() { d.text_size(px(12.)) } else { d.text_sm() })
                         .text_color(p.text)
                         .child(div().w(px(16.)).flex_shrink_0().flex().items_center().justify_center().child(lucide_menu_icon(h.icon, self.windows_icons, self.original_icons, None)))
-                        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(h.label.clone()))
+                        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().when(label_rtl, |d| d.text_right()).child(label))
                         .on_click(cx.listener(move |_, _, window, cx| run_in_main(run.clone(), window, cx)))
                 };
                 let (l, r) = (half(0, left, cx), half(1, right, cx));
@@ -1522,6 +1524,8 @@ fn row_content(
     original_icons: bool,
     cx: &mut App,
 ) -> AnyElement {
+    let label_rtl = crate::rtl::has_rtl(&label);
+    let label = crate::rtl::display_text(&label);
     let icon_el: AnyElement = match icon {
         MenuIcon::None => div().into_any_element(),
         MenuIcon::Lucide(l) => {
@@ -1560,7 +1564,7 @@ fn row_content(
             d.child(div().w(px(liquid::TICK_COL)).ml(px(-6.)).flex_shrink_0().flex().items_center().justify_center().children(lead_side.flatten().or(ticked)))
         })
         .child(div().w(px(16.)).flex_shrink_0().flex().items_center().justify_center().child(icon_el))
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
+        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().when(label_rtl, |d| d.text_right()).child(label))
         .children(end_side.map(|b| div().flex_shrink_0().flex().items_center().justify_center().child(b)))
         .children(hint.map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
         .when(sub, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_secondary)))

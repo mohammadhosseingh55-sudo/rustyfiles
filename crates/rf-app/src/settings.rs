@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::Lang;
+use crate::i18n::{Lang, PersianTranslation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -700,6 +700,8 @@ pub struct Settings {
     pub theme: ThemePref,
     /// UI language (`system` follows the Windows UI language).
     pub language: Lang,
+    /// When Persian is selected, limit translations to Settings and menus unless the user opts in.
+    pub persian_translation: PersianTranslation,
     pub default_view: DefaultView,
     /// The size a folder without a layout of its own opens at (Discussion 730): the row size of Details and List, and the tile size
     /// of the grid, as indexes of their size steps (0 the smallest, 4 the largest).
@@ -1477,6 +1479,7 @@ impl Default for Settings {
         Self {
             theme: ThemePref::System,
             language: Lang::System,
+            persian_translation: PersianTranslation::SettingsAndMenus,
             default_view: DefaultView::Adaptive,
             default_row_size: 1,
             default_grid_size: 2,
@@ -2199,7 +2202,7 @@ impl Settings {
         rf_win::dock::layout::set_radius(self.dock_corner_radius as f32);
         rf_win::dock::preview::set_size(self.dock_preview_size.max(1) as f32 / 100.0);
         sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives, &self.index_drives, &self.index_clouds);
-        crate::i18n::set(self.language);
+        crate::i18n::set_with_scope(self.language, self.persian_translation);
         crate::aliases::set(self.folder_aliases.clone());
         crate::quick_search::set_include_hidden(self.show_hidden);
         rf_win::openrules::set(self.open_rules.clone());
@@ -2584,7 +2587,7 @@ pub fn app_dir() -> Option<std::path::PathBuf> {
 
 #[cfg(test)]
 mod lenient_tests {
-    use super::{DEFAULT_EXPLORER_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH, Settings};
+    use super::{DEFAULT_EXPLORER_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH, PersianTranslation, Settings};
 
     #[test]
     fn popup_material_defaults_to_automatic_and_parses_saved_choices() {
@@ -2601,6 +2604,18 @@ mod lenient_tests {
         ] {
             assert_eq!(Settings::parse_lenient(&format!("menu_material = \"{stored}\"")).unwrap().menu_material, expected);
         }
+    }
+
+    #[test]
+    fn persian_translation_defaults_to_settings_and_menus_and_round_trips() {
+        assert_eq!(Settings::default().persian_translation, PersianTranslation::SettingsAndMenus);
+        let old = Settings::parse_lenient("language = \"fa-IR\"\n").unwrap();
+        assert_eq!(old.persian_translation, PersianTranslation::SettingsAndMenus);
+
+        let full = Settings { persian_translation: PersianTranslation::Full, ..Default::default() };
+        let text = toml::to_string_pretty(&full).unwrap();
+        assert!(text.contains("persian_translation = \"full\""));
+        assert_eq!(Settings::parse_lenient(&text).unwrap().persian_translation, PersianTranslation::Full);
     }
 
     #[test]

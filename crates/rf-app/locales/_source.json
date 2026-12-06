@@ -16571,5 +16571,35 @@
   "key": "Her öğenin altında boyutu yazar; klasörlerinki, boyutu biliniyorsa",
   "tr": "Her öğenin altında boyutu yazar; klasörlerinki, boyutu biliniyorsa",
   "en": "Each item's size under it; a folder's when its size is known"
+ },
+ {
+  "id": "a719b3fa",
+  "key": "Çeviri kapsamı",
+  "tr": "Çeviri kapsamı",
+  "en": "Translation scope"
+ },
+ {
+  "id": "fc9c9875",
+  "key": "Yalnızca ayarlar ve menüler",
+  "tr": "Yalnızca ayarlar ve menüler",
+  "en": "Settings and menus only"
+ },
+ {
+  "id": "f3bf0570",
+  "key": "Tam çeviri",
+  "tr": "Tam çeviri",
+  "en": "Full translation"
+ },
+ {
+  "id": "de5459b2",
+  "key": "Bu modda ayarlar ve menüler Farsça, uygulamanın geri kalanı İngilizce kalır.",
+  "tr": "Bu modda ayarlar ve menüler Farsça, uygulamanın geri kalanı İngilizce kalır.",
+  "en": "In this mode, Settings and menus are in Persian; the rest of the app stays in English."
+ },
+ {
+  "id": "0263b240",
+  "key": "GPUI henüz RTL'yi bütünüyle desteklemiyor; bazı Farsça metinler ters veya yanlış hizalanmış görünebilir.",
+  "tr": "GPUI henüz RTL'yi bütünüyle desteklemiyor; bazı Farsça metinler ters veya yanlış hizalanmış görünebilir.",
+  "en": "GPUI does not fully support RTL yet; some Persian text may appear reversed or misaligned."
  }
 ]

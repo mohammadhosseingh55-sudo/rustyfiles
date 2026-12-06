@@ -11,12 +11,27 @@
 //! A missing text falls back to English, then to the Turkish source.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{LazyLock, OnceLock};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
+include!(concat!(env!("OUT_DIR"), "/partial_translation_keys.rs"));
+
+static PARTIAL_TRANSLATION_IDS: LazyLock<std::collections::HashSet<u32>> = LazyLock::new(|| {
+    PARTIAL_TRANSLATION_KEYS.iter().map(|key| key_id(key)).collect()
+});
+
+/// Which Persian translations to show. The safer, scoped mode is the default while GPUI's
+/// right-to-left text layout is incomplete.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PersianTranslation {
+    #[default]
+    SettingsAndMenus,
+    Full,
+}
 
 /// The language setting. `Other(i)` is `LOCALES[i]`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -70,11 +85,14 @@ impl Lang {
         }
     }
 
-    /// Every language offered: Turkish, English, then the locale files, by name. Right-to-left
-    /// languages are left out until GPUI lays text out right to left (they draw reversed now).
+    /// Every language offered: Turkish, English, then the locale files, by name. Persian is the
+    /// only right-to-left language offered, with Settings and menus as its default scope.
     pub fn all() -> Vec<Lang> {
         let mut v = vec![Lang::Tr, Lang::En];
-        let mut others: Vec<Lang> = (0..LOCALES.len() as u16).map(Lang::Other).filter(|l| !l.is_rtl()).collect();
+        let mut others: Vec<Lang> = (0..LOCALES.len() as u16)
+            .map(Lang::Other)
+            .filter(|l| !l.is_rtl() || l.code() == "fa-IR")
+            .collect();
         others.sort_by_key(|l| l.native_name().to_lowercase());
         v.extend(others);
         v
@@ -87,7 +105,7 @@ impl Lang {
     }
 }
 
-/// Written right to left; translated, but not offered yet (see [`Lang::all`]).
+/// Written right to left; Persian is offered with a scoped default, while Arabic and Hebrew stay hidden.
 const RTL: &[&str] = &["ar", "he-IL", "fa-IR"];
 
 impl Serialize for Lang {
@@ -202,6 +220,7 @@ fn system_lang() -> Lang {
 
 // 0 = Tr, 1 = En, 2 + i = LOCALES[i] (resolved; never System).
 static ACTIVE: AtomicU16 = AtomicU16::new(0);
+static PARTIAL: AtomicBool = AtomicBool::new(false);
 
 // IN A TEST BUILD the language a test sets is its own thread's (every test runs on a thread of its own): one test goes through all
 // the languages and loads every locale file, which takes long enough that tests comparing Turkish texts on other threads failed
@@ -211,10 +230,16 @@ static ACTIVE: AtomicU16 = AtomicU16::new(0);
 #[cfg(test)]
 thread_local! {
     static TEST_ACTIVE: std::cell::Cell<Option<u16>> = const { std::cell::Cell::new(None) };
+    static TEST_PARTIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Sets the UI language (resolving `System`) and the number-format words in rf-core.
 pub fn set(lang: Lang) {
+    set_with_scope(lang, PersianTranslation::Full);
+}
+
+/// Sets the UI language and the scope used when Persian is selected.
+pub fn set_with_scope(lang: Lang, scope: PersianTranslation) {
     // the shared crates' own texts (errors of file operations and archives) go through the same translations (issue 1225)
     rf_core::tr::set_translator(t);
     rf_win::tr::set_translator(t);
@@ -225,17 +250,29 @@ pub fn set(lang: Lang) {
         Lang::En => 1,
         Lang::Other(i) => 2 + i,
     };
+    let partial = l.code() == "fa-IR" && scope == PersianTranslation::SettingsAndMenus;
     #[cfg(test)]
     TEST_ACTIVE.set(Some(code));
     #[cfg(not(test))]
     ACTIVE.store(code, Ordering::Relaxed);
+    #[cfg(test)]
+    TEST_PARTIAL.set(partial);
+    #[cfg(not(test))]
+    PARTIAL.store(partial, Ordering::Relaxed);
     rf_core::format::set_english(l != Lang::Tr);
     rf_core::format::set_relative_words(relative_words);
     // (the size names of the language, where it has its own: issue 283, "МБ instead of MB" in Russian)
     rf_core::format::set_units(match l {
-        Lang::Other(_) => rf_core::format::units_for(l.code()),
+        Lang::Other(_) if !partial => rf_core::format::units_for(l.code()),
         _ => None,
     });
+}
+
+fn partial() -> bool {
+    #[cfg(test)]
+    return TEST_PARTIAL.get();
+    #[cfg(not(test))]
+    return PARTIAL.load(Ordering::Relaxed);
 }
 
 /// The words of the relative times ("5 minutes ago") in the active language, for `rf-core` (which has no table of its own).
@@ -301,18 +338,19 @@ fn table(i: u16) -> Option<&'static HashMap<u32, &'static str>> {
 /// finds things by the names people read in English issues, notes and changelogs (issue 381). `None` for English itself and for a
 /// text no table has. A table per language from shown text to English, made once.
 pub fn english_of(shown: &str) -> Option<&'static str> {
-    static MAPS: LazyLock<parking_lot::Mutex<HashMap<u16, &'static HashMap<&'static str, &'static str>>>> =
+    static MAPS: LazyLock<parking_lot::Mutex<HashMap<u32, &'static HashMap<&'static str, &'static str>>>> =
         LazyLock::new(|| parking_lot::Mutex::new(HashMap::new()));
     let (lang, i) = match active() {
         Lang::En => return None,
-        Lang::Tr | Lang::System => (u16::MAX, None),
-        Lang::Other(i) => (i, Some(i)),
+        Lang::Tr | Lang::System => (u16::MAX as u32, None),
+        Lang::Other(i) => (i as u32 | if partial() { 1 << 16 } else { 0 }, Some(i)),
     };
     let map = *MAPS.lock().entry(lang).or_insert_with(|| {
         let mut m: HashMap<&'static str, &'static str> = HashMap::with_capacity(EN.len());
         for (&tr, &en) in EN.iter() {
             let local = match i {
                 None => tr,
+                Some(i) if partial() && !PARTIAL_TRANSLATION_IDS.contains(&key_id(tr)) => en,
                 Some(i) => table(i).and_then(|t| t.get(&key_id(tr)).copied()).unwrap_or(en),
             };
             m.entry(local).or_insert(en);
@@ -332,6 +370,7 @@ fn lookup(key: &str) -> Option<&'static str> {
     match active() {
         Lang::Tr | Lang::System => None,
         Lang::En => EN.get(key).copied(),
+        Lang::Other(i) if partial() && !PARTIAL_TRANSLATION_IDS.contains(&key_id(key)) => EN.get(key).copied(),
         Lang::Other(i) => table(i).and_then(|t| t.get(&key_id(key)).copied()).or_else(|| EN.get(key).copied()),
     }
 }
@@ -372,6 +411,7 @@ pub fn tx(tr: &'static str, en: &'static str) -> &'static str {
     match active() {
         Lang::Tr | Lang::System => tr,
         Lang::En => en,
+        Lang::Other(i) if partial() && !PARTIAL_TRANSLATION_IDS.contains(&key_id(&format!("en:{en}"))) => en,
         Lang::Other(i) => table(i).and_then(|t| t.get(&key_id(&format!("en:{en}"))).copied()).unwrap_or(en),
     }
 }
@@ -411,6 +451,7 @@ pub fn td(s: &str) -> String {
 /// A counted / templated text of a non-Turkish, non-English language ("@items_one"...).
 fn template(key: &str) -> Option<&'static str> {
     match active() {
+        Lang::Other(_) if partial() => None,
         Lang::Other(i) => table(i).and_then(|t| t.get(&key_id(key)).copied()),
         _ => None,
     }
@@ -483,9 +524,11 @@ mod tests {
         for l in Lang::all() {
             assert_eq!(Lang::from_code(l.code()), l);
             assert!(!l.native_name().is_empty());
-            assert!(!l.is_rtl());
+            assert!(!l.is_rtl() || l.code() == "fa-IR");
         }
+        assert!(Lang::all().iter().any(|l| l.code() == "fa-IR"));
         assert_eq!(match_tag("ar-SA"), Lang::En);
+        assert_eq!(match_tag("fa-IR"), Lang::En);
         if let Some(i) = LOCALES.iter().position(|l| l.0 == "de-DE") {
             assert_eq!(match_tag("de-AT"), Lang::Other(i as u16));
         }
@@ -579,5 +622,20 @@ mod tests {
             relative_words(rf_core::format::Relative::Minute),
             "{n} dakika önce"
         );
+    }
+
+    #[test]
+    fn persian_partial_mode_limits_translations_to_settings_and_menus() {
+        let fa = Lang::from_code("fa-IR");
+        assert_ne!(fa, Lang::System);
+        set_with_scope(fa, PersianTranslation::SettingsAndMenus);
+        assert_ne!(t("Dil"), "Language");
+        assert_ne!(t("Aç"), "Open");
+        assert_eq!(t("Kopyalanıyor"), "Copying");
+        assert_eq!(t("Yeni klasör"), "New folder");
+
+        set_with_scope(fa, PersianTranslation::Full);
+        assert_ne!(t("Yeni klasör"), "New folder");
+        set(Lang::Tr);
     }
 }

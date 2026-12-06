@@ -70,9 +70,125 @@ fn locales() {
     std::fs::write(dest, out).expect("write locales.rs");
 }
 
+/// Keys allowed to use Persian while the default mode keeps the rest of the app in English.
+/// These are the sources that build Settings pages and user-facing menus; adding a `t!` there
+/// keeps the key in scope without changing the global locale source list.
+fn partial_translation_keys() {
+    const SOURCES: &[&str] = &[
+        "src/settings_view.rs",
+        "src/settings_rows.rs",
+        "src/dock_page.rs",
+        "src/desktop_page.rs",
+        "src/open_rules_page.rs",
+        "src/addons_page.rs",
+        "src/bench_view.rs",
+        "src/ferry.rs",
+        "src/snip/mod.rs",
+        "src/organizer/page.rs",
+        "src/ctx_menu.rs",
+        "src/shell/desktop/menus.rs",
+        "src/dock/app_menu.rs",
+        "src/select_box.rs",
+        "src/text_menu.rs",
+        "src/command_palette.rs",
+    ];
+
+    fn ws(bytes: &[u8], mut i: usize) -> usize {
+        while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+            i += 1;
+        }
+        i
+    }
+
+    /// Returns the exact Rust string-literal token and the byte after it.
+    fn literal(text: &str, start: usize) -> Option<(String, usize)> {
+        let bytes = text.as_bytes();
+        if bytes.get(start) == Some(&b'"') {
+            let mut i = start + 1;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'\\' => i += 2,
+                    b'"' => return Some((text[start..=i].to_string(), i + 1)),
+                    _ => i += 1,
+                }
+            }
+            return None;
+        }
+        if bytes.get(start) != Some(&b'r') {
+            return None;
+        }
+        let mut quote = start + 1;
+        while bytes.get(quote) == Some(&b'#') {
+            quote += 1;
+        }
+        if bytes.get(quote) != Some(&b'"') {
+            return None;
+        }
+        let hashes = quote - start - 1;
+        let end = format!("\"{}", "#".repeat(hashes));
+        let close = text[quote + 1..].find(&end)? + quote + 1 + end.len() - 1;
+        Some((text[start..=close].to_string(), close + 1))
+    }
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut keys = std::collections::BTreeSet::new();
+    for source in SOURCES {
+        let path = root.join(source);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let text = std::fs::read_to_string(&path).expect("read partial translation source");
+        let bytes = text.as_bytes();
+
+        let mut from = 0;
+        while let Some(at) = text[from..].find("t!") {
+            let pos = from + at;
+            from = pos + 2;
+            if pos > 0 && (bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_') {
+                continue;
+            }
+            let mut i = ws(bytes, from);
+            if bytes.get(i) != Some(&b'(') {
+                continue;
+            }
+            i = ws(bytes, i + 1);
+            if let Some((token, _)) = literal(&text, i) {
+                keys.insert(token);
+            }
+        }
+
+        // Inline translation pairs are keyed as `en:<English>`, just as in i18n.rs.
+        let mut from = 0;
+        while let Some(at) = text[from..].find("tx(") {
+            let pos = from + at;
+            from = pos + 3;
+            if pos > 0 && (bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_') {
+                continue;
+            }
+            let i = ws(bytes, from);
+            let Some((_, after_tr)) = literal(&text, i) else { continue };
+            let comma = ws(bytes, after_tr);
+            if bytes.get(comma) != Some(&b',') {
+                continue;
+            }
+            let en = ws(bytes, comma + 1);
+            if let Some((token, _)) = literal(&text, en) {
+                keys.insert(format!("concat!(\"en:\", {token})"));
+            }
+        }
+    }
+
+    let mut out = String::from("pub const PARTIAL_TRANSLATION_KEYS: &[&str] = &[\n");
+    for key in keys {
+        out += &format!("    {key},\n");
+    }
+    out += "];\n";
+    let dest = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("partial_translation_keys.rs");
+    std::fs::write(dest, out).expect("write partial translation keys");
+}
+
 fn main() {
     build_info();
     locales();
+    partial_translation_keys();
     println!("cargo:rerun-if-changed=rustyfiles.rc");
     println!("cargo:rerun-if-changed=directlook.rc");
     println!("cargo:rerun-if-changed=assets/rustyfiles.ico");

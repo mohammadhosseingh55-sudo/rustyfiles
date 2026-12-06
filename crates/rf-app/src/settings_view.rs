@@ -13,7 +13,7 @@ use gpui_windows::hybrid;
 
 use crate::fluent_menu::{self, Item, Menu, MenuIcon};
 use crate::select_box::{Choice, select_box};
-use crate::i18n::Lang;
+use crate::i18n::{Lang, PersianTranslation};
 use crate::settings::{
     self, AnimPref, BackdropPref, ClickPref, DatePref, DefaultView, DeletePref, IconThemePref, IdePref, PlaceholderIconsPref, RendererPref, Settings, StartupPref,
     ThemePref,
@@ -72,12 +72,25 @@ fn experimental(page: Page) -> bool {
 
 /// The heading of a page: its name, and "(deneysel)" after it for an experimental page.
 fn page_title(page: Page, name: &str) -> String {
-    if experimental(page) { format!("{name} ({})", t!("deneysel")) } else { name.to_string() }
+    let title = if experimental(page) { format!("{name} ({})", t!("deneysel")) } else { name.to_string() };
+    crate::rtl::display_text(&title)
 }
 
 /// The quiet pill next to an experimental page's name in the page list (the same for every such page).
 fn experimental_pill(p: &Palette) -> Div {
-    div().flex_shrink_0().whitespace_nowrap().px(px(6.)).py(px(1.)).rounded_full().border_1().border_color(p.border).text_size(px(10.)).text_color(p.text_secondary).child(t!("Deneysel"))
+    let label = t!("Deneysel");
+    div()
+        .flex_shrink_0()
+        .whitespace_nowrap()
+        .px(px(6.))
+        .py(px(1.))
+        .rounded_full()
+        .border_1()
+        .border_color(p.border)
+        .text_size(px(10.))
+        .text_color(p.text_secondary)
+        .when(crate::rtl::has_rtl(label), |d| d.text_right())
+        .child(crate::rtl::display_text(label))
 }
 
 /// Which page is shown and which expanders are open (kept while the app runs).
@@ -487,6 +500,10 @@ pub(crate) fn beside(control: AnyElement) -> Div {
 pub(crate) fn card_body(p: &Palette, icon: L, title: SharedString, desc: Option<SharedString>, control: Option<AnyElement>) -> Div {
     note_setting(&title, desc.as_deref());
     let marked = title.clone();
+    let title_rtl = crate::rtl::has_rtl(&title);
+    let desc_rtl = desc.as_ref().is_some_and(|d| crate::rtl::has_rtl(d));
+    let title = crate::rtl::display_text(&title);
+    let desc = desc.map(|d| crate::rtl::display_text(&d));
     let row = h_flex()
         .min_h(px(64.))
         .px_4()
@@ -508,8 +525,8 @@ pub(crate) fn card_body(p: &Palette, icon: L, title: SharedString, desc: Option<
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(div().text_sm().child(title))
-                        .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d))),
+                        .child(div().min_w_0().whitespace_normal().when(title_rtl, |d| d.text_right()).text_sm().child(title))
+                        .children(desc.map(|d| div().min_w_0().whitespace_normal().when(desc_rtl, |d| d.text_right()).text_xs().text_color(p.text_secondary).child(d))),
                 ),
         )
         .children(control.map(beside));
@@ -761,7 +778,15 @@ fn toolbar_icon_of(key: &str) -> L {
 }
 
 pub(crate) fn section(p: &Palette, title: &str) -> AnyElement {
-    div().pt_5().pb_1().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string()).into_any_element()
+    div()
+        .pt_5()
+        .pb_1()
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.text)
+        .when(crate::rtl::has_rtl(title), |d| d.text_right())
+        .child(crate::rtl::display_text(title))
+        .into_any_element()
 }
 
 fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&str>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
@@ -790,7 +815,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
     let search = match ui(cx).search.clone() {
         Some(e) => e,
         None => {
-            let e = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Ayarlarda ara")));
+            let e = cx.new(|cx| InputState::new(window, cx).placeholder(crate::rtl::display_text(t!("Ayarlarda ara"))));
             // typing redraws the page (the box is not part of a view of its own)
             cx.observe(&e, |_, cx| cx.refresh_windows()).detach();
             ui(cx).search = Some(e.clone());
@@ -825,13 +850,14 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
     let lens = lens_owner && crate::glass::shown(crate::look::window::hwnd_of(window));
     for (i, (pg, icon, label)) in PAGES.iter().copied().enumerate() {
         let on = pg == page;
+        let nav_label = crate::i18n::t(label);
         nav = nav.child(
             h_flex()
                 .id(("set-nav", i))
                 .h(px(36.))
                 .when(!strip, |d| d.px_3())
                 .when(strip, |d| {
-                    let tip: SharedString = crate::i18n::t(label).into();
+                    let tip: SharedString = crate::rtl::display_text(nav_label).into();
                     d.justify_center().tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
                 })
                 .gap_3()
@@ -853,7 +879,15 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                             .min_w_0()
                             .gap_2()
                             .items_center()
-                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(crate::i18n::t(label)))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .when(crate::rtl::has_rtl(nav_label), |d| d.text_right())
+                                    .child(crate::rtl::display_text(nav_label)),
+                            )
                             .when(experimental(pg), |d| d.child(experimental_pill(p))),
                     )
                 })
@@ -920,10 +954,27 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                                     .flex_1()
                                     .min_w_0()
                                     .gap_0p5()
-                                    .child(div().text_sm().child(f.title))
-                                    .children(f.desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d))),
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .whitespace_normal()
+                                            .when(crate::rtl::has_rtl(&f.title), |d| d.text_right())
+                                            .text_sm()
+                                            .child(crate::rtl::display_text(&f.title)),
+                                    )
+                                    .children(f.desc.map(|d| {
+                                        let rtl = crate::rtl::has_rtl(&d);
+                                        div().min_w_0().whitespace_normal().when(rtl, |d| d.text_right()).text_xs().text_color(p.text_secondary).child(crate::rtl::display_text(&d))
+                                    })),
                             )
-                            .child(div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(page_label))
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(p.text_secondary)
+                                    .when(crate::rtl::has_rtl(&page_label), |d| d.text_right())
+                                    .child(crate::rtl::display_text(&page_label)),
+                            )
                             .child(Icon::new(L::ChevronRight).size(px(14.)).flex_shrink_0().text_color(p.text_secondary)),
                     )
                     .into_any_element(),
@@ -973,7 +1024,14 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                             .pt_5()
                             .pb_8()
                             .gap_2()
-                            .child(div().pb_2().text_xl().font_weight(FontWeight::SEMIBOLD).child(title))
+                            .child(
+                                div()
+                                    .pb_2()
+                                    .text_xl()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .when(crate::rtl::has_rtl(&title), |d| d.text_right())
+                                    .child(title),
+                            )
                             .children(body),
                     ),
                 )
@@ -1099,6 +1157,32 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             ),
         ),
     ];
+    if s.language.code() == "fa-IR" {
+        let description = if s.persian_translation == PersianTranslation::Full {
+            t!("GPUI henüz RTL'yi bütünüyle desteklemiyor; bazı Farsça metinler ters veya yanlış hizalanmış görünebilir.")
+        } else {
+            t!("Bu modda ayarlar ve menüler Farsça, uygulamanın geri kalanı İngilizce kalır.")
+        };
+        v.insert(
+            1,
+            card(
+                p,
+                L::Languages,
+                t!("Çeviri kapsamı"),
+                Some(description),
+                dropdown(
+                    "fa-translation",
+                    p,
+                    s.persian_translation,
+                    vec![
+                        (PersianTranslation::SettingsAndMenus, t!("Yalnızca ayarlar ve menüler").to_string()),
+                        (PersianTranslation::Full, t!("Tam çeviri").to_string()),
+                    ],
+                    |s, v| s.persian_translation = v,
+                ),
+            ),
+        );
+    }
     let startup_dd = dropdown(
         "startup",
         p,

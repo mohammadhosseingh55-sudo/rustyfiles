@@ -73,6 +73,9 @@ const MAX_W: f32 = 320.0;
 
 fn field(id: impl Into<SharedString>, p: &Palette, label: impl Into<SharedString>, height: f32, fill: bool, choices: impl Fn(&App) -> Vec<Choice> + 'static) -> AnyElement {
     let key: SharedString = id.into();
+    let label: SharedString = label.into();
+    let label_rtl = crate::rtl::has_rtl(&label);
+    let label = crate::rtl::display_text(&label);
     let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
     let seen = bounds.clone();
     let base = h_flex().id(ElementId::Name(key.clone())).relative().h(px(height)).gap_2().items_center().text_sm().cursor_pointer()
@@ -90,7 +93,7 @@ fn field(id: impl Into<SharedString>, p: &Palette, label: impl Into<SharedString
         (base.px_3().rounded(theme::RADIUS_SM).bg(p.hover).border_1().border_color(p.border).hover(|s| s.border_color(p.text_tertiary)), L::ChevronsUpDown)
     };
     field
-        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label.into()))
+        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().when(label_rtl, |d| d.text_right()).child(label))
         .child(Icon::new(chevron).size(px(14.)).text_color(p.text_secondary))
         .child(canvas(move |b, _, _| seen.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
         .on_click(move |_, window, cx| {
@@ -271,7 +274,7 @@ impl SelectView {
             }
         })];
         let search = search.then(|| {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Ara")));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::rtl::display_text(t!("Ara"))));
             subs.push(cx.subscribe_in(&input, window, |this: &mut Self, input, ev: &InputEvent, _, cx| {
                 if let InputEvent::Change = ev {
                     let q = input.read(cx).value().to_string();
@@ -423,7 +426,15 @@ impl Render for SelectView {
                     }
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| this.pick(pos, cx)));
-            let label = div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(c.label.clone());
+            let label_rtl = crate::rtl::has_rtl(&c.label);
+            let label = div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .when(label_rtl, |d| d.text_right())
+                .child(crate::rtl::display_text(&c.label));
             list = list.child(if liquid {
                 // the tick at the leading edge, the others make room for it; no fill of its own: the capsule behind is the highlight
                 row.px(px(12.)).children(liquid::tick_cell(liquid::tick_slot(column, c.selected), p.text)).child(label)
