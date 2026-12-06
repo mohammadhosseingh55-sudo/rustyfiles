@@ -6,6 +6,8 @@ name: CI
 on:
   pull_request:
   workflow_dispatch:
+  push:
+    branches: [feature/fa-rtl-partial-localization]
 
 jobs:
   test:
