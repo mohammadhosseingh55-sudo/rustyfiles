@@ -82,7 +82,6 @@ fn partial_translation_keys() {
         "src/open_rules_page.rs",
         "src/addons_page.rs",
         "src/bench_view.rs",
-        "src/ferry.rs",
         "src/snip/mod.rs",
         "src/organizer/page.rs",
         "src/ctx_menu.rs",
@@ -91,6 +90,11 @@ fn partial_translation_keys() {
         "src/select_box.rs",
         "src/text_menu.rs",
         "src/command_palette.rs",
+    ];
+    // Ferry also contains transfer dialogs and toasts; only its user-facing menu and Settings page are in partial scope.
+    const SCOPES: &[(&str, &str, &str)] = &[
+        ("src/ferry.rs", "pub(crate) fn menu_items(", "pub(crate) fn open_settings("),
+        ("src/ferry.rs", "pub(crate) fn page(", "pub(crate) fn page_seen("),
     ];
 
     fn ws(bytes: &[u8], mut i: usize) -> usize {
@@ -132,10 +136,22 @@ fn partial_translation_keys() {
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut keys = std::collections::BTreeSet::new();
+    let mut texts = Vec::new();
     for source in SOURCES {
         let path = root.join(source);
         println!("cargo:rerun-if-changed={}", path.display());
-        let text = std::fs::read_to_string(&path).expect("read partial translation source");
+        texts.push(std::fs::read_to_string(&path).expect("read partial translation source"));
+    }
+    for &(source, start_marker, end_marker) in SCOPES {
+        let path = root.join(source);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let text = std::fs::read_to_string(&path).expect("read scoped partial translation source");
+        let start = text.find(start_marker).expect("partial translation scope start") + start_marker.len();
+        let end = text[start..].find(end_marker).map(|offset| start + offset).expect("partial translation scope end");
+        texts.push(text[start..end].to_string());
+    }
+
+    for text in texts {
         let bytes = text.as_bytes();
 
         let mut from = 0;

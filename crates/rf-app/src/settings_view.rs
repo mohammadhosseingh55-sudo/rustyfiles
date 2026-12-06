@@ -696,6 +696,10 @@ fn expander(key: &'static str, p: &Palette, icon: L, title: &str, desc: Option<&
 /// A child row inside an expander (no icon, indented like Files).
 fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
     note_setting(title, desc);
+    let title_rtl = crate::rtl::has_rtl(title);
+    let title_text = crate::rtl::display_text(title);
+    let desc_rtl = desc.is_some_and(crate::rtl::has_rtl);
+    let desc_text = desc.map(crate::rtl::display_text);
     let row = h_flex()
         .min_h(px(48.))
         .pl(px(56.))
@@ -709,8 +713,10 @@ fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> Any
             v_flex()
                 .flex_1()
                 .min_w(px(WORDS_MIN))
-                .child(div().text_sm().child(title.to_string()))
-                .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d.to_string()))),
+                .child(div().min_w_0().whitespace_normal().when(title_rtl, |d| d.text_right()).text_sm().child(title_text))
+                .children(desc_text.map(|d| {
+                    div().min_w_0().whitespace_normal().when(desc_rtl, |d| d.text_right()).text_xs().text_color(p.text_secondary).child(d)
+                })),
         )
         .child(beside(control));
     found_mark(title, p, row).into_any_element()
@@ -720,6 +726,10 @@ fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> Any
 /// actual toolbar icon to the left of its name").
 fn sub_icon(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
     note_setting(title, desc);
+    let title_rtl = crate::rtl::has_rtl(title);
+    let title_text = crate::rtl::display_text(title);
+    let desc_rtl = desc.is_some_and(crate::rtl::has_rtl);
+    let desc_text = desc.map(crate::rtl::display_text);
     let row = h_flex()
         .min_h(px(48.))
         .pl(px(30.))
@@ -734,8 +744,10 @@ fn sub_icon(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: AnyE
             v_flex()
                 .flex_1()
                 .min_w(px(WORDS_MIN))
-                .child(div().text_sm().child(title.to_string()))
-                .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d.to_string()))),
+                .child(div().min_w_0().whitespace_normal().when(title_rtl, |d| d.text_right()).text_sm().child(title_text))
+                .children(desc_text.map(|d| {
+                    div().min_w_0().whitespace_normal().when(desc_rtl, |d| d.text_right()).text_xs().text_color(p.text_secondary).child(d)
+                })),
         )
         .child(beside(control));
     found_mark(title, p, row).into_any_element()
